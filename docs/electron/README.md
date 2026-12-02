@@ -58,6 +58,10 @@ Desktop connection. These changes are separate from the published build 54.
   A quota key alone cannot supply local history. The OpenCode-only CLI fallback
   checks executable `~/.bun/bin/opencode` installs as well as the existing paths.
 - OpenRouter uses existing keys for account quota/credit and aggregate activity.
+  When no key is found, **Settings → API connections** can store an API key and
+  an optional Management key in the macOS Keychain. Saving verifies the key
+  first, and polling reads a saved item only after an explicit **Use saved key**
+  action. Windows and Linux keep the environment and local-file readers.
 - Separate OpenAI API and Anthropic API cards read owner-only billing snapshots
   from **Settings → API connections → Fetch billing** or the bundled one-run
   helper. Settings can reuse the previous app's saved Keychain Admin key or

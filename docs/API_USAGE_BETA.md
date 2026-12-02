@@ -156,7 +156,10 @@ background key storage. Rerun the matching helper command when you need a new
 report, then refresh MeterUsage to reread the snapshot. Refresh does not contact
 the billing API. Remove the provider's snapshot to stop displaying that billing
 card. OpenRouter account activity and key limits continue to use its existing
-integration.
+integration. The same page also accepts an OpenRouter API key and an optional
+Management key: each is checked against its provider endpoint before use, an
+explicit save stores it in the macOS Keychain, and collection never reads a
+saved item until **Use saved key** is clicked.
 
 ## Data and credential boundary
 

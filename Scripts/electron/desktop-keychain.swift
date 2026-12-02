@@ -3,26 +3,35 @@ import LocalAuthentication
 import Security
 
 // Only fixed provider items may be accessed. Background polling cannot open an auth dialog.
-let modes = CommandLine.arguments.dropFirst().filter { $0 != "--allow-ui" && $0 != "--save" }
-guard modes.count <= 1, modes.allSatisfy({ ["--grok-bot", "--api-openai", "--api-anthropic"].contains($0) }),
+let modes = CommandLine.arguments.dropFirst().filter { $0 != "--allow-ui" && $0 != "--save" && $0 != "--delete" }
+guard modes.count <= 1, modes.allSatisfy({ ["--grok-bot", "--api-openai", "--api-anthropic", "--api-openrouter", "--api-openrouter-management"].contains($0) }),
       CommandLine.arguments.dropFirst().filter({ $0 == "--allow-ui" }).count <= 1 else { exit(1) }
 let save = CommandLine.arguments.contains("--save")
+let delete = CommandLine.arguments.contains("--delete")
 guard CommandLine.arguments.dropFirst().filter({ $0 == "--save" }).count <= 1,
       !save || (modes.first?.hasPrefix("--api-") == true && CommandLine.arguments.contains("--allow-ui")) else { exit(1) }
+guard CommandLine.arguments.dropFirst().filter({ $0 == "--delete" }).count <= 1, !(save && delete),
+      !delete || (modes.first?.hasPrefix("--api-") == true && CommandLine.arguments.contains("--allow-ui")) else { exit(1) }
 let context = LAContext()
 context.interactionNotAllowed = !CommandLine.arguments.contains("--allow-ui")
 SecKeychainSetUserInteractionAllowed(!context.interactionNotAllowed)
 let grok = CommandLine.arguments.contains("--grok-bot")
 let api = modes.first?.hasPrefix("--api-") == true
+// Fixed account names keep every provider item separate and predictable.
+let account = modes.first == "--api-openai" ? "openAI" : modes.first == "--api-anthropic" ? "anthropic" : modes.first == "--api-openrouter" ? "openRouter" : modes.first == "--api-openrouter-management" ? "openRouterManagement" : grok ? "Grok Bot Key" : "Claude Key"
 var query: [String: Any] = [
     kSecClass as String: kSecClassGenericPassword,
     kSecAttrService as String: api ? "com.meterusage.api-keys" : grok ? "Grok Bot Safe Storage" : "Claude Safe Storage",
-    kSecAttrAccount as String: api ? modes.first == "--api-openai" ? "openAI" : "anthropic" : grok ? "Grok Bot Key" : "Claude Key",
+    kSecAttrAccount as String: account,
     kSecReturnData as String: true,
     kSecMatchLimit as String: kSecMatchLimitOne,
     kSecUseAuthenticationContext as String: context
 ]
 if api { query[kSecAttrSynchronizable as String] = false }
+if delete {
+    let status = SecItemDelete(query as CFDictionary)
+    exit(status == errSecSuccess || status == errSecItemNotFound ? 0 : 1)
+}
 if save {
     let password = FileHandle.standardInput.readData(ofLength: 8193)
     guard !password.isEmpty, password.count <= 8192,

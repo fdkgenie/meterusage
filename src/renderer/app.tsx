@@ -1,7 +1,7 @@
 import { apiBillingProviders, apiBillingNames, type ApiBillingReading } from "../domain/api-billing";
 import { normalizeProviderOrder } from "../domain/provider-order";
 import { ProviderOrder } from "./provider-order";
-import { ApiBillingBalanceLine, ApiBillingSetup, PrepaidCreditSetup, shortDay } from "./api-billing-setup";
+import { ApiBillingBalanceLine, ApiBillingSetup, OpenRouterKeysSetup, PrepaidCreditSetup, shortDay } from "./api-billing-setup";
 import { Children, createContext, isValidElement, useContext, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { interfaceStyles, styleInfo, styleOf, type ChartKind, type GaugeKind, type InterfaceStyle, type MeterKind } from "../shared/styles";
 import { type Bridge, type ViewState, type Request, type Surface, type ConnectionState, PanelSize, panelScales, providerKey, trayKey, statusPages } from "../shared/ipc";
@@ -368,7 +368,23 @@ export function ApiBillingConnections({ state, action }: { state: ViewState; act
   return <section className="connections" aria-label="API connections"><h2>API connections <small>Beta</small></h2><p className="secondary section-description">See API spend and credit left. Needs an organization Admin key, not a project key or subscription sign-in. Pasted keys are cleared on submit.</p>{state.snapshot.demo && <p className="secondary connection-demo">API access is disabled in this profile.</p>}<div className="settings-group">{apiBillingProviders.map(provider => {
     const reading = state.snapshot.apiBilling?.[provider];
     return <div className="provider-setting connection-row" key={provider}><strong>{apiBillingNames[provider]}</strong>{reading?.status === "value" ? <><ApiBillingBalanceLine balance={reading.value.balance} now={state.snapshot.clock} /><ApiBillingDetails reading={reading} /></> : <p className="secondary">{reading?.code === "unavailable" ? "Billing snapshot unavailable. Fetch again to replace it." : "No billing snapshot yet."}</p>}<h3 className="api-subhead">Admin key</h3><ApiBillingSetup provider={provider} disabled={state.snapshot.demo} action={action} savedKey={!state.platform} /><h3 className="api-subhead">Credit</h3><PrepaidCreditSetup provider={provider} values={state.settings.values} disabled={state.snapshot.demo} action={action} />{provider === "anthropic" && <p className="secondary api-note">Excludes Priority Tier costs.</p>}</div>;
-  })}</div></section>;
+  })}</div>
+  <OpenRouterConnection state={state} action={action} />
+  </section>;
+}
+/** OpenRouter has no Admin key; keys already on disk keep working, so this only supplies a missing one. */
+export function OpenRouterConnection({ state, action }: { state: ViewState; action: (r: Request) => Promise<boolean | void> }) {
+  const keys = state.openRouter, demo = state.snapshot.demo, mac = !state.platform;
+  const quota = state.snapshot.quotas.openRouter, usage = state.snapshot.usages.openRouter;
+  return <div className="provider-setting connection-row" aria-label="OpenRouter keys"><strong>OpenRouter</strong>
+    <p className="secondary">{quota?.status === "value" ? "Allowance and credits available" : reason(quota)} · Activity: {usage?.status === "value" ? "Available" : reason(usage)}</p>
+    {demo && <p className="secondary connection-demo">OpenRouter keys are disabled in this profile.</p>}
+    <h3 className="api-subhead">API key</h3>
+    <OpenRouterKeysSetup kind="api" name="OpenRouter API key" hint="read from OPENROUTER_API_KEY or a local key file" saved={keys?.savedApi === true} session={keys?.sessionApi === true} disabled={demo || !mac} action={action} />
+    <h3 className="api-subhead">Management key <small>optional</small></h3>
+    <OpenRouterKeysSetup kind="management" name="OpenRouter Management key" hint="adds account activity; falls back to the API key" saved={keys?.savedManagement === true} session={keys?.sessionManagement === true} disabled={demo || !mac} action={action} />
+    {!mac && <p className="secondary api-note">On Windows and Linux, save OPENROUTER_API_KEY or a local key file instead.</p>}
+  </div>;
 }
 export function Connections({ state, action }: { state: ViewState; action: (r: Request) => Promise<boolean | void> }) {
   const connections: ConnectionState[] = state.connections ?? ["codex", "claude", "antigravity", "grok"].map(provider => ({ provider: provider as ConnectionState["provider"], source: provider === "grok" ? "cli" : "account", localAvailable: !state.snapshot.demo, status: "disconnected" }));

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IssueReports } from "../src/main/issue-reports";
 import { Preferences } from "../src/main/preferences";
+import { projectSettings } from "../src/main/ipc";
 import type { Command } from "../src/main/providers/transport";
 
 it("reads managed-account data in legacy and machine-readable forms without accepting failed or invalid reads", async () => {
@@ -154,6 +155,25 @@ it("defaults saved Grok source to Cursor and accepts only fixed internal methods
     expect(prefs.values.desktopGrokSource).toBe("cursor");
     for (const source of ["bot", "cursor"]) { await prefs.set("desktopGrokSource", source); expect((await Preferences.load(launch)).values.desktopGrokSource).toBe(source); }
     for (const source of ["", "unknown", "Bot", 1]) await expect(prefs.set("desktopGrokSource", source)).rejects.toThrow("Invalid preference");
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+it("stores only non-secret OpenRouter key markers and never projects them to the renderer", async () => {
+  const root = mkdtempSync(join(tmpdir(), "meterusage-openrouter-markers-"));
+  const launch = { home: root, data: root, env: {}, demo: true, candidate: true };
+  try {
+    const prefs = await Preferences.load(launch);
+    for (const marker of ["openRouterApiKeySaved", "openRouterManagementKeySaved"]) {
+      expect(prefs.values[marker]).toBeUndefined();
+      await prefs.set(marker, true);
+      expect((await Preferences.load(launch)).values[marker]).toBe(true);
+      for (const invalid of ["yes", 1, null, ["true"]]) await expect(prefs.set(marker, invalid)).rejects.toThrow("Invalid preference");
+      expect(prefs.values[marker]).toBe(true);
+    }
+    const settings = projectSettings(prefs.values, [], root, "settings");
+    expect(settings.values).not.toHaveProperty("openRouterApiKeySaved");
+    expect(settings.values).not.toHaveProperty("openRouterManagementKeySaved");
+    expect(JSON.stringify(settings)).not.toMatch(/apiKey|managementKey|sk-or-/i);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

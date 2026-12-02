@@ -72,9 +72,11 @@ it("separates API setup from app connections and explains one-time Admin keys", 
   const { view } = await setup();
   const markup = renderToStaticMarkup(createElement(ApiBillingConnections, { state: view(), action: async () => {} }));
   for (const text of ["OpenAI API", "Anthropic API", "Admin key", "Pasted keys are cleared on submit", "No billing snapshot yet.", "Fetch billing"]) expect(markup).toContain(text);
-  expect(markup.match(/type="password"/g)).toHaveLength(2);
+  // Two Admin key fields for OpenAI and Anthropic, plus the OpenRouter API and Management keys.
+  expect(markup.match(/type="password"/g)).toHaveLength(4);
+  for (const text of ["OpenRouter", "OpenRouter API key", "OpenRouter Management key", "OPENROUTER_API_KEY"]) expect(markup).toContain(text);
   const connections = renderToStaticMarkup(createElement(Connections, { state: view(), action: async () => {} }));
-  for (const text of ["OpenAI API", "Anthropic API", 'type="password"', "API connections", "Fetch billing"]) expect(connections).not.toContain(text);
+  for (const text of ["OpenAI API", "Anthropic API", "Admin key", "OpenRouter API key", 'type="password"', "API connections", "Fetch billing"]) expect(connections).not.toContain(text);
   expect(connections).toContain("Choose how to connect");
 });
 

@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { launchConfiguration, type Launch } from "./launch";
-import { Preferences } from "./preferences";
+import { Preferences, providerPreference } from "./preferences";
 import { compose } from "./composition";
 import { desktopHTTP } from "./native-http";
 import { DesktopConnections } from "./connections";
@@ -15,6 +15,7 @@ import { runCommand } from "./providers/transport";
 import { Coordinator } from "./coordinator";
 import { IssueReports } from "./issue-reports";
 import { ApiBillingFetch, apiBillingFetchErrors } from "./api-billing-fetch";
+import { OpenRouterKeys, openRouterKeyErrors } from "./openrouter-keys";
 import { prepaidFrom } from "../domain/api-billing";
 import { NotchFold } from "./notch-fold";
 import { Updater, removeStagedInstallers, windowsInstallation, type Release } from "./updater";
@@ -68,6 +69,7 @@ async function start(launch: Launch) {
   if (!macShell) Menu.setApplicationMenu(null);
   const prefs = await Preferences.load(launch);
   const http = desktopHTTP(launch, session);
+  const openRouterKeys = new OpenRouterKeys(launch, prefs, macShell ? desktopHelper : undefined, http);
   const documents = new Map<number, string>(), windows = new Map<Surface, BrowserWindow>();
   const connectionKeys = { codex: "desktopCodexConnection", claude: "desktopClaudeIdentity", antigravity: "desktopAntigravityIdentity", grok: "desktopGrokIdentity" } as const;
   const markers = { codex: prefs.values.desktopCodexConnection, claude: prefs.values.desktopClaudeIdentity, antigravity: prefs.values.desktopAntigravityIdentity, grok: prefs.values.desktopGrokIdentity };
@@ -79,7 +81,7 @@ async function start(launch: Launch) {
     }
     publish();
   }, undefined, http);
-  const sources = () => compose(launch, prefs, { connections, http });
+  const sources = () => compose(launch, prefs, { connections, http, keys: openRouterKeys });
   const coordinator = new Coordinator(launch, prefs, sources(), Date.now, alert => {
     if (!launch.demo && !launch.candidate && Notification.isSupported()) new Notification({ title: alert.title, body: alert.body, silent: !alert.sound }).show();
   }, sources);
@@ -107,7 +109,7 @@ async function start(launch: Launch) {
   let flyoutBlurredAt = 0;
   tray.on("click", () => { const w = windows.get("flyout"); if (w?.isVisible()) w.hide(); else if (!windowsShell || Date.now() - flyoutBlurredAt > 300) showUsage(); });
   let shareState: ViewState | undefined, shareHeight = 0, shareReady: ((image: Electron.NativeImage) => void) | undefined, shareFailed: ((error: Error) => void) | undefined;
-  const state = (surface?: Surface): ViewState => surface === "share" && shareState ? shareState : ({ appVersion: app.getVersion(), ...(windowsShell ? { platform: "win32" as const } : linuxShell ? { platform: "linux" as const } : {}), ...(surface === "settings" ? { issueReport: issueReports.state } : {}), connections: connections.state, snapshot: coordinator.snapshot(), settings: projectSettings(prefs.values, prefs.accounts, launch.home, surface), systemDark: nativeTheme.shouldUseDarkColorsForSystemIntegratedUI, notch: { ...notch, maxHeight: Math.floor((anchor ? screen.getDisplayNearestPoint(anchor) : screen.getPrimaryDisplay()).workArea.height) }, update: updater.visible ? { version: updater.visible.version, state: updater.installState } : undefined });
+  const state = (surface?: Surface): ViewState => surface === "share" && shareState ? shareState : ({ appVersion: app.getVersion(), ...(windowsShell ? { platform: "win32" as const } : linuxShell ? { platform: "linux" as const } : {}), ...(surface === "settings" ? { issueReport: issueReports.state, openRouter: openRouterKeys.state() } : {}), connections: connections.state, snapshot: coordinator.snapshot(), settings: projectSettings(prefs.values, prefs.accounts, launch.home, surface), systemDark: nativeTheme.shouldUseDarkColorsForSystemIntegratedUI, notch: { ...notch, maxHeight: Math.floor((anchor ? screen.getDisplayNearestPoint(anchor) : screen.getPrimaryDisplay()).workArea.height) }, update: updater.visible ? { version: updater.visible.version, state: updater.installState } : undefined });
   const updater = new Updater(prefs, app.getVersion(), publish, undefined, release => {
     if (!launch.demo && !launch.candidate && Notification.isSupported()) new Notification({ title: "MeterUsage update available", body: prefs.values.updateAutoInstall === true ? `MeterUsage ${release.version} will install when MeterUsage is not in use.` : `MeterUsage ${release.version} is ready to install.`, silent: true }).show();
   });
@@ -117,7 +119,7 @@ async function start(launch: Launch) {
   const notInUse = () => {
     const visible = (name: Surface) => { const w = windows.get(name); return !!w && !w.isDestroyed() && w.isVisible(); };
     return !visible("flyout") && !visible("settings") && !visible("share") && !notch.expanded && !notch.dragging && !sharing && !confirmingReset && !confirmingUpdate
-      && !connections.state.some(c => c.status === "connecting") && !apiBillingFetch.running;
+      && !connections.state.some(c => c.status === "connecting") && !apiBillingFetch.running && !openRouterKeys.running;
   };
   /** Asks before installing a release; on acceptance it installs through the verified path and quits. */
   async function confirmAndInstall(source: BrowserWindow | null, release: Release) {
@@ -329,6 +331,16 @@ async function start(launch: Launch) {
       case "apiBillingFetchSaved":
         if (surface !== "settings") throw new Error(apiBillingFetchErrors.settings);
         await apiBillingFetch.run(r.provider, r.action === "apiBillingFetch" ? r.adminKey : undefined, r.action === "apiBillingFetch" && r.remember === true); break;
+      case "openRouterKeySave":
+      case "openRouterKeyUseSaved":
+      case "openRouterKeyRemove": {
+        if (surface !== "settings") throw new Error(openRouterKeyErrors.settings);
+        if (r.action === "openRouterKeySave") await openRouterKeys.save(r.kind, r.apiKey, r.remember === true);
+        else if (r.action === "openRouterKeyUseSaved") await openRouterKeys.useSaved(r.kind);
+        else await openRouterKeys.remove(r.kind);
+        await prefs.set(providerPreference("openRouter"), true);
+        await coordinator.refresh(); break;
+      }
       case "settings": showSettings(); break;
       case "statusPage":
         if (surface !== "flyout") throw new Error("Invalid request");
@@ -490,7 +502,7 @@ async function start(launch: Launch) {
     const source = BrowserWindow.fromWebContents(event.sender), surface = [...windows].find(([, w]) => w === source)?.[0];
     if (!source || !surface) return { ok: false, error: "Unknown window" };
     try { return await handle(parseRequest(raw), source, surface); }
-    catch (e) { return { ok: false, error: e instanceof Error && [...Object.values(apiBillingFetchErrors), portableUpdate, "Invalid request", "Unknown account", "Reset credit unavailable", "Reset confirmation expired", "Couldn't redeem Codex reset", ...Object.values(claudeResetErrors), "Login items require an installed app", "Could not change login item", "Could not share snapshot", "Card too tall to share", "Open Codex on this Mac, then try connecting again", "Codex app not found in Applications. Install or update Codex, then try connecting again", "Open Claude Desktop and sign in, then try connecting again", "Could not access Claude Desktop through macOS Keychain. Check the access prompt, then try connecting again.", ...Object.values(desktopReadErrors), ...Object.values(windowsDesktopReadErrors), ...Object.values(grokBotConnectionErrors), ...Object.values(grokBotWindowsErrors), ...Object.values(connectionErrors), ...(!macShell ? ["Connection unavailable"] : []), "Could not read Claude account allowance. Try connecting again later.", "Could not verify the same Claude Desktop account after the allowance request. Try connecting again.", "Could not save the Claude Desktop connection preferences. Try connecting again.", "Could not clear the cancelled Codex connection", "Could not disconnect Codex", "Could not disconnect Claude Desktop", "Open one Antigravity Desktop account and sign in, then try connecting again", "Could not disconnect Antigravity Desktop", "Could not select Grok CLI", "Could not disconnect Grok Bot Desktop", "Connections are disabled in demo mode", "Could not connect Grok Bot Desktop. Sign in to Grok Bot, check allowance and Keychain access, then reconnect."].includes(e.message) ? e.message : "Could not complete action" }; }
+    catch (e) { return { ok: false, error: e instanceof Error && [...Object.values(apiBillingFetchErrors), ...Object.values(openRouterKeyErrors), portableUpdate, "Invalid request", "Unknown account", "Reset credit unavailable", "Reset confirmation expired", "Couldn't redeem Codex reset", ...Object.values(claudeResetErrors), "Login items require an installed app", "Could not change login item", "Could not share snapshot", "Card too tall to share", "Open Codex on this Mac, then try connecting again", "Codex app not found in Applications. Install or update Codex, then try connecting again", "Open Claude Desktop and sign in, then try connecting again", "Could not access Claude Desktop through macOS Keychain. Check the access prompt, then try connecting again.", ...Object.values(desktopReadErrors), ...Object.values(windowsDesktopReadErrors), ...Object.values(grokBotConnectionErrors), ...Object.values(grokBotWindowsErrors), ...Object.values(connectionErrors), ...(!macShell ? ["Connection unavailable"] : []), "Could not read Claude account allowance. Try connecting again later.", "Could not verify the same Claude Desktop account after the allowance request. Try connecting again.", "Could not save the Claude Desktop connection preferences. Try connecting again.", "Could not clear the cancelled Codex connection", "Could not disconnect Codex", "Could not disconnect Claude Desktop", "Open one Antigravity Desktop account and sign in, then try connecting again", "Could not disconnect Antigravity Desktop", "Could not select Grok CLI", "Could not disconnect Grok Bot Desktop", "Connections are disabled in demo mode", "Could not connect Grok Bot Desktop. Sign in to Grok Bot, check allowance and Keychain access, then reconnect."].includes(e.message) ? e.message : "Could not complete action" }; }
   });
   const unsubscribe = coordinator.subscribe(() => { syncNotch(); publish(); if (!coordinator.snapshot().refreshing) { void updater.checkIfDue(); void maybeAutoInstall(); } });
   screen.on("display-metrics-changed", () => { placeNotch(); sizeFlyout(); sizeSettings(); publish(); }); screen.on("display-removed", () => { placeNotch(); sizeFlyout(); sizeSettings(); publish(); });
@@ -507,6 +519,7 @@ async function start(launch: Launch) {
     if (quitting) return;
     quitting = true;
     apiBillingFetch.stop();
+    openRouterKeys.stop();
     unsubscribe();
     coordinator.stop(); updater.reset(); stopHoverCheck(); clearInterval(clockTimer); if (drag) { clearInterval(drag.timer); clearTimeout(drag.timeout); } folding.cancel();
     void connections.stop().finally(() => {

@@ -433,7 +433,10 @@ older days unavailable rather than showing invented zero-token readings.
 
 ## API billing
 
-OpenRouter uses its existing key for balance and aggregate activity. Separate
+OpenRouter uses its existing key for balance and aggregate activity. Settings can
+also accept an OpenRouter API key and an optional Management key, verify each
+against its provider endpoint, and save it in the macOS Keychain on request.
+Separate
 OpenAI API and Anthropic API billing cards read sanitized snapshots from the
 bundled one-run helper. Subscription connections do not authorize API billing.
 See [API billing setup](API_USAGE_BETA.md) for Admin-key scope and limitations.

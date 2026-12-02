@@ -34,6 +34,17 @@ Part of [project knowledge](../KB.md). Settings, onboarding, cards, heatmaps, si
   errors retain their alert role, message and dismissal in a sticky banner.
   Advanced account rows wrap without changing their save/remove behavior.
 
+- API connections ends with an OpenRouter card for the API key and an optional
+  Management key. Saving verifies the key against its provider endpoint before
+  use; the optional Keychain box stores it, and polling reads a stored item only
+  after an explicit **Use saved key**, so no background refresh prompts. The
+  card shows only session and Keychain flags, never a key value. Environment and
+  local-file readers still apply when no saved item is used. Demo and isolated
+  live test profiles refuse all key actions. Windows and Linux show the card
+  disabled with the environment/file guidance. Synthetic tests cover validation,
+  the stdin-only helper calls and the renderer markup; native Keychain acceptance
+  is still manual.
+
 - Settings displays the running Electron bundle version supplied by the main
   process. Source previews without bundle metadata omit the version instead
   of showing the legacy Swift version.

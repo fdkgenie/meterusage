@@ -15,6 +15,7 @@ import { demoSources } from "./demo";
 import { museCodeQuota, museCodeRPC } from "./providers/muse-code";
 import type { DesktopConnections } from "./connections";
 import { localRoot, supportRoot } from "./platform";
+import { openRouterKey, type OpenRouterKeys } from "./openrouter-keys";
 export interface Source {
   accountBound?: boolean;
   accountActivity?: (signal?: AbortSignal) => Promise<AccountActivity>;
@@ -33,12 +34,6 @@ export function accountHome(account: ManagedAccount, home: string): string | und
 }
 function read(path: string): string | undefined { try { return readFileSync(path, "utf8"); } catch { return; } }
 function firstFile(paths: string[]): string | undefined { const path = paths.find(existsSync); return path && read(path); }
-export function openRouterKey(launch: Launch, management = false): string | undefined {
-  if (launch.demo) throw new Error("Live key discovery is disabled in demo mode");
-  const keyName = management ? "OPENROUTER_MANAGEMENT_KEY" : "OPENROUTER_API_KEY", filename = management ? "management-key" : "api-key";
-  const key = text(launch.env[keyName]) ?? [`.cli-proxy-api/openrouter-${filename}`, `.openrouter/${filename}`, `.config/openrouter/${filename}`].map(p => text(read(join(launch.home, p)))).find(Boolean);
-  return key ?? (management ? openRouterKey(launch) : undefined);
-}
 function grokToken(launch: Launch): string | undefined {
   const raw = read(join(launch.home, ".grok/auth.json")); if (!raw) return;
   try { const root = object(selectJSON(raw, { '*': { key: true } })); for (const [scope, value] of Object.entries(root)) if (scope.includes("auth.x.ai")) return text(object(value).key); } catch { return; }
@@ -47,7 +42,7 @@ function openCodeKey(launch: Launch): string | undefined {
   const raw = read(join(launch.home, ".local/share/opencode/auth.json")); if (!raw) return;
   try { return text(object(object(selectJSON(raw, { "opencode-go": { key: true } }))["opencode-go"]).key); } catch { return; }
 }
-export function compose(launch: Launch, prefs: Preferences, options: { command?: Command; http?: HTTP; now?: () => number; connections?: DesktopConnections } = {}): Source[] {
+export function compose(launch: Launch, prefs: Preferences, options: { command?: Command; http?: HTTP; now?: () => number; connections?: DesktopConnections; keys?: OpenRouterKeys } = {}): Source[] {
   const now = options.now ?? Date.now;
   if (launch.claudeTest) return [{ slot: primary("claude"), accountBound: true, quota: signal => options.connections ? options.connections.quota("claude", signal) : Promise.reject(new Unavailable("notSignedIn", "claude")) }];
   const http = options.http ?? httpTransport();
@@ -107,7 +102,7 @@ export function compose(launch: Launch, prefs: Preferences, options: { command?:
   }] : [];
   const sources: Source[] = [codex, ...muse, {
     slot: primary("openRouter"), quota: async signal => {
-      const key = openRouterKey(launch); if (!key) throw new Unavailable("dataNotFound", "OpenRouter API key");
+      const key = options.keys ? await options.keys.resolve("api", signal) : openRouterKey(launch); if (!key) throw new Unavailable("dataNotFound", "OpenRouter API key");
       // Start the optional deadline with the required request, inside its 30s budget.
       const controller = new AbortController(), creditsSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
       const timeout = setTimeout(() => controller.abort(), 5000);
@@ -117,7 +112,7 @@ export function compose(launch: Launch, prefs: Preferences, options: { command?:
         return parseOpenRouter(raw, supplement, now());
       } finally { clearTimeout(timeout); controller.abort(); }
     },
-    usage: async signal => { const key = openRouterKey(launch, true); if (!key) throw new Unavailable("dataNotFound", "OpenRouter Management Key"); return openRouterUsage(await http(endpoints.openRouterActivity, "openRouter", key, signal), now()); },
+    usage: async signal => { const key = options.keys ? await options.keys.resolve("management", signal) : openRouterKey(launch, true); if (!key) throw new Unavailable("dataNotFound", "OpenRouter Management Key"); return openRouterUsage(await http(endpoints.openRouterActivity, "openRouter", key, signal), now()); },
   }, {
     slot: primary("openCodeGo"), quota: async signal => { const key = openCodeKey(launch); if (!key) throw new Unavailable("dataNotFound", "OpenCode Go API key"); return parseOpenCode(await http(endpoints.openCodeGo, "openCodeGo", key, signal), now()); },
     usage: async signal => {

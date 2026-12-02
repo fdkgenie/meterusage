@@ -8,6 +8,7 @@ export type Surface = "flyout" | "settings" | "notch" | "tray" | "share";
 export enum PanelSize { Small = "small", Medium = "medium", Large = "large" }
 export const panelScales = { [PanelSize.Small]: 0.9, [PanelSize.Medium]: 1, [PanelSize.Large]: 1.15 };
 export type ConnectionProvider = "codex" | "claude" | "antigravity" | "grok";
+export type OpenRouterKeyKind = "api" | "management";
 export interface ConnectionState { provider: ConnectionProvider; status: "disconnected" | "connecting" | "connected" | "failed" | "unsupported"; source: "cli" | "account"; accountMethod?: "cursor" | "bot"; localAvailable: boolean }
 export interface SettingsState {
   providerOrder?: Provider[];
@@ -15,11 +16,14 @@ export interface SettingsState {
   accounts: { id: string; provider: "codex" | "claude"; label: string; pathLabel?: string; enabled: boolean }[];
 }
 export interface IssueReportState { sending: boolean; receipt?: string; error?: string; retryAt?: number }
+/** Non-secret flags only: whether an OpenRouter key is loaded or saved. Never the key itself. */
+export interface OpenRouterKeyState { savedApi: boolean; savedManagement: boolean; sessionApi: boolean; sessionManagement: boolean }
 export interface ViewState {
   appVersion?: string;
   /** Present only on Windows and Linux; absent means the macOS shell. */
   platform?: "win32" | "linux";
   issueReport?: IssueReportState;
+  openRouter?: OpenRouterKeyState;
   connections?: ConnectionState[];
   snapshot: Snapshot; settings: SettingsState; systemDark: boolean;
   notch: { expanded: boolean; cardOnRight: boolean; selected: string; dragging: boolean; maxHeight?: number };
@@ -34,6 +38,9 @@ export type Request =
   | { action: "accountAdd"; provider: "codex" | "claude" }
   | { action: "apiBillingFetch"; provider: "openai" | "anthropic"; adminKey: string; remember?: boolean }
   | { action: "apiBillingFetchSaved"; provider: "openai" | "anthropic" }
+  | { action: "openRouterKeySave"; kind: OpenRouterKeyKind; apiKey: string; remember?: boolean }
+  | { action: "openRouterKeyUseSaved"; kind: OpenRouterKeyKind }
+  | { action: "openRouterKeyRemove"; kind: OpenRouterKeyKind }
   | { action: "connect" | "disconnect" | "connectionCancel" | "connectionLocal"; provider: ConnectionProvider }
   | { action: "accountUpdate"; id: string; label?: string; enabled?: boolean }
   | { action: "accountRemove"; id: string }

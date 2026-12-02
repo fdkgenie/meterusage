@@ -1,6 +1,37 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { apiBillingNames, maxPrepaidUSD, prepaidDay, prepaidPreferenceKeys, validPrepaidAmount, type ApiBillingBalance, type ApiBillingProvider } from "../domain/api-billing";
-import type { Request } from "../shared/ipc";
+import type { OpenRouterKeyKind, Request } from "../shared/ipc";
+
+/**
+ * OpenRouter has no Admin-key scope: the same API key reads allowance and credits, and an optional
+ * Management key adds account activity. Both are read by the existing key readers; this card only
+ * supplies one when no key is found, so nothing changes for keys already on disk.
+ */
+export function OpenRouterKeysSetup({ kind, name, hint, saved, session, disabled, action }: { kind: OpenRouterKeyKind; name: string; hint: ReactNode; saved: boolean; session: boolean; disabled: boolean; action: (request: Request) => Promise<boolean | void> }) {
+  const input = useRef<HTMLInputElement>(null), pending = useRef(false), remember = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const run = async (request: Request) => {
+    if (disabled || pending.current) return;
+    pending.current = true; setBusy(true);
+    try { await action(request); } finally { pending.current = false; setBusy(false); }
+  };
+  const save = async () => {
+    if (disabled || pending.current) return;
+    const apiKey = input.current?.value.trim();
+    if (input.current) input.current.value = "";
+    if (!apiKey) return;
+    await run({ action: "openRouterKeySave", kind, apiKey, ...(remember.current?.checked === true ? { remember: true } : {}) });
+  };
+  const status = session ? "Loaded for this session" : saved ? "Saved in macOS Keychain" : "No key yet";
+  return <form className="api-billing-setup" onSubmit={async event => { event.preventDefault(); await save(); }}>
+    <p className="secondary connection-help api-key-status" role="status">{status}{!session && !saved ? ` · ${hint}` : ""}</p>
+    <input ref={input} className="api-key-input" aria-label={name} type="password" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={8192} disabled={disabled || busy} placeholder={`Paste ${name}`} />
+    <button type="submit" disabled={disabled || busy}>{busy ? "Checking…" : "Save key"}</button>
+    {saved && <button type="button" disabled={disabled || busy} onClick={() => void run({ action: "openRouterKeyUseSaved", kind })}>Use saved key</button>}
+    {(saved || session) && <button type="button" disabled={disabled || busy} onClick={() => void run({ action: "openRouterKeyRemove", kind })}>Remove key</button>}
+    <label className="secondary connection-help api-key-save"><input ref={remember} type="checkbox" defaultChecked disabled={disabled || busy} /> Save key in macOS Keychain</label>
+  </form>;
+}
 
 // Windows offers only the one-time key; macOS can explicitly save in Keychain.
 export function ApiBillingSetup({ provider, disabled, action, savedKey = true }: { provider: ApiBillingProvider; disabled: boolean; action: (request: Request) => Promise<boolean | void>; savedKey?: boolean }) {
