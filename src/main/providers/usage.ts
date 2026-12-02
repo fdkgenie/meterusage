@@ -55,7 +55,7 @@ export function openRouterUsage(s: string, now: number): Usage {
   if (!Array.isArray(root.data)) throw failed("openRouter");
   const map = new Map<number, Daily>();
   for (const raw of root.data) {
-    const r = object(raw), day = typeof r.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? Date.parse(r.date + "T00:00:00Z") : NaN;
+    const r = object(raw), rawDay = text(r.date), day = typeof rawDay === "string" ? Date.parse(rawDay.includes(" ") ? rawDay.replace(" ", "T") + "Z" : rawDay + "T00:00:00Z") : NaN;
     if (!Number.isFinite(day)) continue;
     const prior = map.get(day) ?? { day, tokens: tokens(), sessionCount: 0, estimatedCostUSD: 0 };
     const t = tokens({ input: Math.max(0, count(r.prompt_tokens)), output: Math.max(0, count(r.completion_tokens)), reasoning: Math.max(0, count(r.reasoning_tokens)) });

@@ -57,7 +57,7 @@ describe("supplemental usage", () => {
     expect(openCodeQuery).toContain("'opencode-go'"); expect(openCodeQuery).not.toMatch(/body|content|prompt|INSERT|UPDATE|DELETE/);
   });
   it("aggregates OpenRouter UTC days and explicit all-zero measured telemetry", () => {
-    const u = openRouterUsage(JSON.stringify({ data: [{ date: "2026-10-06", prompt_tokens: 10, completion_tokens: 2, requests: 1, usage: 0.1 }, { date: "2026-10-06", prompt_tokens: 20, completion_tokens: 3, reasoning_tokens: 4, requests: 2, usage: 0.2 }] }), now);
+    const u = openRouterUsage(JSON.stringify({ data: [{ date: "2026-10-06 00:00:00", prompt_tokens: 10, completion_tokens: 2, requests: 1, usage: 0.1 }, { date: "2026-10-06 00:00:00", prompt_tokens: 20, completion_tokens: 3, reasoning_tokens: 4, requests: 2, usage: 0.2 }] }), now);
     expect(u.todayTokens?.input).toBe(30); expect(u.todayMessageCount).toBe(3); expect(u.telemetry?.todayTokens).toBe(39);
     const zero = openRouterUsage('{"data":[]}', now); expect(zero.tokens?.input).toBe(0); expect(zero.telemetry?.lifetimeTokens).toBe(0);
   });
